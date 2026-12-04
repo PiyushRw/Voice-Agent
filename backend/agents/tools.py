@@ -6,7 +6,7 @@ complete the action mid-conversation and report confirmation back.
 """
 import json
 from datetime import datetime, timezone, timedelta
-from ..database import db, now
+from ..database import db, lock_active_call, now
 
 
 # ── appointment booking ───────────────────────────────────────────────────────
@@ -34,6 +34,8 @@ def book_appointment(call_id: str, name: str, date_str: str, time_str: str,
         time_str = slots[0]        # auto-pick first open slot
 
     with db() as con:
+        if not lock_active_call(con, call_id):
+            return {"ok": False, "reason": "Call already ended"}
         if existing:
             con.execute(
                 "UPDATE appointments SET name=?, email=?, phone=?, date=?, time=?, notes=COALESCE(NULLIF(?,''),notes) WHERE id=?",

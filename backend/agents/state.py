@@ -4,6 +4,7 @@ class State(TypedDict, total=False):
     call_id: str
     message: str
     mode: str
+    closed: bool
     context: list
     interpretation: dict
     reply: str

@@ -104,7 +104,6 @@ class SalesAgent(Agent):
             result = None
 
         if result and result.get("reply"):
-            log.info("Sales reply for call %s: %s", self.call_id, result["reply"][:80])
             yield result["reply"]
 
 
@@ -117,6 +116,8 @@ async def entrypoint(ctx: JobContext):
 
     # Validate the room name encodes a live call UUID
     room_name = ctx.job.room.name
+    if not room_name.startswith("flowcrm-"):
+        return
     call_id = room_name.removeprefix("flowcrm-")
     try:
         if uuid.UUID(hex=call_id).hex != call_id:
@@ -171,7 +172,7 @@ async def entrypoint(ctx: JobContext):
 
     # ── cleanup on session end ────────────────────────────────────────────────
     async def cleanup():
-        await asyncio.to_thread(lambda: _finalize(call_id))
+        await asyncio.to_thread(_finalize, call_id)
 
     ctx.add_shutdown_callback(cleanup)
 

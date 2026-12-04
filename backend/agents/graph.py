@@ -24,5 +24,5 @@ def graph():
     return pipeline.compile(checkpointer=SqliteSaver(con))
 
 def turn(call_id, text, mode):
-    return graph().invoke({"call_id":call_id,"message":text.strip(),"mode":mode},
+    return graph().invoke({"call_id":call_id,"message":text.strip(),"mode":mode,"closed":False},
                           {"configurable":{"thread_id":call_id}})

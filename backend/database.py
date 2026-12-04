@@ -18,6 +18,7 @@ def db():
         con.close()
 
 def init():
+    from .api.appointments import _init_appointments
     with db() as con:
         con.executescript("""
         PRAGMA journal_mode=WAL;
@@ -34,11 +35,17 @@ def init():
             objections TEXT, outcome TEXT, next_action TEXT);
         CREATE INDEX IF NOT EXISTS messages_call ON messages(call_id,id);
         """)
+        _init_appointments(con)
 
 def add_message(call_id, role, content, language="en", interrupted=False):
     with db() as con:
-        con.execute("INSERT INTO messages(call_id,role,content,language,timestamp,interrupted) VALUES(?,?,?,?,?,?)",
-                    (call_id, role, content, language, now(), int(interrupted)))
+        return con.execute("""INSERT INTO messages(call_id,role,content,language,timestamp,interrupted)
+            SELECT id,?,?,?,?,? FROM calls WHERE id=? AND ended IS NULL""",
+            (role, content, language, now(), int(interrupted), call_id)).rowcount == 1
+
+def lock_active_call(con, call_id):
+    con.execute("BEGIN IMMEDIATE")
+    return con.execute("SELECT 1 FROM calls WHERE id=? AND ended IS NULL", (call_id,)).fetchone()
 
 def history(call_id):
     with db() as con:

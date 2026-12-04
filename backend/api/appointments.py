@@ -24,11 +24,7 @@ def _init_appointments(con):
     CREATE INDEX IF NOT EXISTS appt_call ON appointments(call_id);
     """)
 
-def _ensure_table():
-    with db() as con:
-        _init_appointments(con)
 
-_ensure_table()
 
 # ── slot generation ───────────────────────────────────────────────────────────
 

@@ -1,5 +1,14 @@
-export async function api(path, body) {
+let workspaceKey = ''
+
+export async function unlock(key) {
+  const workspace = await api('/workspace', undefined, key)
+  workspaceKey = key
+  return workspace
+}
+
+export async function api(path, body, key = workspaceKey) {
   const headers = {}
+  if (key) headers['X-Demo-Key'] = key
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const response = await fetch('/api' + path, {
     headers,

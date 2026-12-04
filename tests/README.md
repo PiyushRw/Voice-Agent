@@ -1,0 +1,1 @@
+The API tests use disposable SQLite databases and synthetic text. No LiveKit or model credentials are needed. Run `python -m pytest`; the browser smoke uses `python tests/browser_smoke.py` after building the frontend and installing Playwright Chromium.

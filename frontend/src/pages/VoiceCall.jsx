@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Room, RoomEvent, Track } from 'livekit-client'
 import { api } from '../services/api.js'
 
-const GREETING = "Hi there! I'm Maya from FlowCRM. How can I help you today?"
 
 const suggestions = [
   ['Share requirements', 'My name is Rahul, I need a CRM for 20 people, my budget is 6000, I am the decision maker, and I need it within 30 days.'],
@@ -13,9 +12,12 @@ const suggestions = [
 
 export function Transcript({ messages, typing }) {
   const bottom = useRef(null)
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, typing])
+  useEffect(() => {
+    const log = bottom.current?.parentElement
+    if (log) log.scrollTop = log.scrollHeight
+  }, [messages, typing])
   return (
-    <div className="messages" aria-live="polite">
+    <div className="messages" role="log" aria-label="Call transcript" tabIndex={0}>
       {messages.length === 0
         ? <div className="empty">The transcript will appear here when the session starts.</div>
         : messages.map((item, index) => (
@@ -40,10 +42,10 @@ export function Transcript({ messages, typing }) {
   )
 }
 
-export default function VoiceCall() {
+export default function VoiceCall({ voiceConfigured }) {
   const [call, setCall] = useState(null)
   const [detail, setDetail] = useState(null)
-  const [live, setLive] = useState(false)
+
   const [text, setText] = useState('')
   const [status, setStatus] = useState('Ready')
   const [error, setError] = useState('')
@@ -56,25 +58,28 @@ export default function VoiceCall() {
   const active = useRef(false)
   const audio = useRef(null)
 
-  useEffect(() => {
-    api('/health').then(d => setLive(d.live)).catch(e => setError(e.message))
-    return () => { room.current?.disconnect() }
-  }, [])
+  useEffect(() => () => { room.current?.disconnect() }, [])
 
   useEffect(() => {
     if (!call || detail?.ended) return
     let current = true
-    const load = () => api('/calls/' + call.id).then(v => { if (current) setDetail(v) }).catch(() => {})
+    const load = () => api('/calls/' + call.id).then(v => { if (current) setDetail(previous => previous?.ended ? previous : v) }).catch(() => {})
     load()
     const poll = setInterval(load, 1500)
     return () => { current = false; clearInterval(poll) }
   }, [call, detail?.ended])
 
+  useEffect(() => {
+    if (!detail?.ended) return
+    active.current = false
+    room.current?.disconnect().catch(() => {})
+    room.current = null
+    setStatus('Call ended')
+  }, [detail?.ended])
+
   async function start(voice) {
     setBusy(true); setError(''); setDetail(null); setSources([]); setMuted(false); setAppointment(null)
-    // Immediately inject greeting so user sees it right away (before first poll)
-    const instant_greeting = { role: 'assistant', content: GREETING, language: 'en', interrupted: false }
-    setDetail({ messages: [instant_greeting] })
+    setCall(null); setText(''); setStatus(voice ? 'Connecting microphone…' : 'Starting text demo…')
     let next
     try {
       next = await api('/calls', { voice })
@@ -93,7 +98,7 @@ export default function VoiceCall() {
         })
         connection.on(RoomEvent.TrackUnsubscribed, track => track.detach().forEach(n => n.remove()))
         connection.on(RoomEvent.Disconnected, () => {
-          if (active.current) { active.current = false; setStatus('Disconnected') }
+          if (active.current) { active.current = false; setStatus('Disconnected · Finish call to save the summary') }
         })
         await connection.connect(next.url, next.token)
         await connection.startAudio()
@@ -102,10 +107,10 @@ export default function VoiceCall() {
       setStatus(voice ? 'Voice connected – speak now' : 'Text demo active')
     } catch (e) {
       active.current = false
-      await room.current?.disconnect()
+      await room.current?.disconnect().catch(() => {})
       room.current = null
       if (next) await api('/calls/' + next.id + '/end', {}).catch(() => {})
-      setStatus('Ready'); setError(e.message); setDetail(null)
+      setCall(null); setStatus('Ready'); setError(e.message); setDetail(null)
     } finally { setBusy(false) }
   }
 
@@ -124,25 +129,15 @@ export default function VoiceCall() {
 
   async function end() {
     setBusy(true); setError('')
+    active.current = false
+    setStatus('Finishing call…')
+    await room.current?.disconnect().catch(() => {})
+    room.current = null
     try {
       await api('/calls/' + call.id + '/end', {})
-      active.current = false
-      await room.current?.disconnect()
-      room.current = null
-      setStatus('Call ended · Generating summary…')
-      for (let i = 0; i < 8; i++) {
-        await new Promise(r => setTimeout(r, 800))
-        const updated = await api('/calls/' + call.id).catch(() => null)
-        if (updated) {
-          setDetail(updated)
-          if (updated.analysis) {
-            setStatus('Call ended')
-            break
-          }
-        }
-      }
-      setStatus('Call ended')
-    } catch (e) { setError(e.message) }
+      setStatus('Call ended · Loading summary…')
+      setDetail(await api('/calls/' + call.id))
+    } catch (e) { setStatus('Could not confirm summary'); setError(e.message) }
     finally { setBusy(false) }
   }
 
@@ -155,6 +150,7 @@ export default function VoiceCall() {
 
   const messages = detail?.messages || []
   const isActive = active.current
+  const needsEnd = call && !detail?.ended
 
   return (
     <>
@@ -164,31 +160,33 @@ export default function VoiceCall() {
       <div className="call-layout">
         {/* ── left panel ── */}
         <section className="card control">
-          <div className={`orb ${isActive ? (live && call?.mode === 'live' ? 'orb-live' : 'orb-active') : ''}`} aria-hidden="true">
+          <div className={`orb ${isActive ? (call?.mode === 'live' ? 'orb-live' : 'orb-active') : ''}`} aria-hidden="true">
             {[18, 32, 48, 64, 38, 52, 26].map((h, i) => <b key={i} style={{ height: h }} />)}
           </div>
           <h2>AI sales representative</h2>
-          <div className="status"><i style={{ background: isActive ? '#29a279' : '#a0a7b8' }} /> {status}</div>
+          <div className="status" role="status"><i aria-hidden="true" style={{ background: isActive ? '#29a279' : '#a0a7b8' }} /> {status}</div>
+
+          <p className="hint">Text demo uses local rules and keyword search. Transcripts and outcomes are saved in this workspace.</p>
+          {voiceConfigured && <p className="hint">Live voice uses LiveKit and Groq. Replies use Groq or configured Gemini fallback; spoken replies use Edge TTS. Use fictional details.</p>}
 
           <div className="controls">
-            {!isActive ? (
+            {!needsEnd ? (
               <>
-                {live && <button className="primary" disabled={busy} onClick={() => start(true)}>🎙 Start voice call</button>}
-                <button className={live ? 'secondary' : 'primary'} disabled={busy} onClick={() => start(false)}>💬 Start text chat</button>
+                {voiceConfigured && <button className="primary" disabled={busy} onClick={() => start(true)}>🎙 Start voice call</button>}
+                <button className={voiceConfigured ? 'secondary' : 'primary'} disabled={busy} onClick={() => start(false)}>💬 Start text chat</button>
               </>
             ) : (
               <>
-                {call?.mode === 'live' && (
-                  <button className="secondary" onClick={toggleMicrophone}>
+                {isActive && call?.mode === 'live' && (
+                  <button className="secondary" disabled={busy} onClick={toggleMicrophone}>
                     {muted ? '🔇 Unmute' : '🎙 Mute'}
                   </button>
                 )}
-                <button className="danger" disabled={busy} onClick={end}>End call</button>
+                <button className="danger" disabled={busy} onClick={end}>{!isActive && !busy ? 'Finish call' : 'End call'}</button>
               </>
             )}
           </div>
 
-          {call?.mode === 'demo' && <p className="hint">{live ? 'Text chat · Powered by AI, RAG, & booking.' : 'Text demo · Rule-based responses.'}</p>}
 
           {/* lead qualification card */}
           {detail?.lead && (
@@ -208,7 +206,7 @@ export default function VoiceCall() {
             <div className="lead appt-confirmed">
               <span>📅 Demo booked</span>
               <strong>{appointment.date} at {appointment.time}</strong>
-              <p>Ref #{appointment.id} – our team will send a calendar invite.</p>
+              <p>Ref #{appointment.id} · Saved locally; no calendar invite sent.</p>
             </div>
           )}
           {/* appointments from DB (after poll) */}
@@ -238,7 +236,7 @@ export default function VoiceCall() {
         <section className="card transcript">
           <div className="section-title">
             <h2>Transcript</h2>
-            {call?.mode && <span className="badge">{call.mode === 'live' ? 'LIVE VOICE' : 'TEXT DEMO'}</span>}
+            {call?.processing && <span className="badge">{call.processing === 'voice-cloud' ? 'LIVE VOICE · CLOUD' : 'TEXT DEMO · LOCAL'}</span>}
           </div>
 
           <Transcript messages={messages} typing={typing} />
