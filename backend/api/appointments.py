@@ -1,5 +1,4 @@
 """Appointment booking API – slots are stored in SQLite, mirroring a real CRM calendar."""
-import json
 from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field

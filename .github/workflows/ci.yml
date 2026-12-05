@@ -4,56 +4,45 @@ on:
     branches: [portfolio-upgrade]
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
+
 jobs:
   voice-agent:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LANGSMITH_TRACING: "false"
+      PYTHON_DOTENV_DISABLED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v4
-      - name: Install deps
-        run: uv sync --locked --no-dev
+      - name: Install backend and test dependencies
+        run: |
+          # Use CPU PyTorch instead of downloading CUDA for the runner.
+          uv pip install --system --default-index https://download.pytorch.org/whl/cpu torch
+          uv pip install --system -r requirements.txt pytest ruff playwright
+      - name: Lint Python
+        run: ruff check --isolated --select E4,E7,E9,F backend tests
       - name: Run backend tests
         env:
-          LANGSMITH_TRACING: "false"
-        run: uv run python -m pytest -q --tb=short tests
+          DATA_DIR: ${{ runner.temp }}/voice-agent-tests
+        run: python -m pytest -q --tb=short tests
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Build frontend
-        run: npm ci --no-audit --no-fund && npm run build
-  agentic-rag:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@v4
-      - name: Install deps
-        run: uv sync --locked
-      - name: Run tests
-        env:
-          LANGSMITH_TRACING: "false"
-          HF_HUB_OFFLINE: "1"
-        run: uv run python -m pytest -q --tb=short tests
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Lint Python
+        working-directory: frontend
         run: |
-          pip install -q ruff
-          ruff check Voice-Agent/backend Voice-Agent/tests agentic-rag/backend agentic-rag/tests
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Lint frontend
-        run: |
-          npm ci --no-audit --no-fund --prefix Voice-Agent/frontend
-          npx prettier --check Voice-Agent/frontend/src
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Run local text-demo browser smoke
+        run: python tests/browser_smoke.py

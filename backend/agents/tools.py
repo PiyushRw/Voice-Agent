@@ -63,8 +63,7 @@ def next_available(days_ahead: int = 7) -> list[dict]:
         slots = available_slots(d)
         if slots:
             result.append({"date": d.isoformat(), "time": slots[0]})
-        from datetime import date, timedelta as td
-        d = d + td(days=1)
+        d += timedelta(days=1)
         checked += 1
     return result
 
