@@ -2,11 +2,14 @@ import os
 from datetime import timedelta
 from fastapi import HTTPException
 
+def missing_settings():
+    names = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "GROQ_API_KEY")
+    return [name for name in names if not os.getenv(name)]
+
 def credentials(call_id):
-    from livekit import api
-    names = ("LIVEKIT_URL","LIVEKIT_API_KEY","LIVEKIT_API_SECRET","GROQ_API_KEY")
-    if missing := [name for name in names if not os.getenv(name)]:
+    if missing := missing_settings():
         raise HTTPException(503,"Missing live settings: " + ", ".join(missing))
+    from livekit import api
     room = "flowcrm-" + call_id
     token = (api.AccessToken(os.environ["LIVEKIT_API_KEY"],os.environ["LIVEKIT_API_SECRET"])
         .with_identity("customer-" + call_id)

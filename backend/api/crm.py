@@ -3,7 +3,6 @@ and a webhook-compatible export endpoint that mirrors common CRM APIs
 (HubSpot-style field names so it's easy to wire to a real CRM later)."""
 import json
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
 from ..database import db
 from ..api.auth import authorized
 from fastapi import Depends

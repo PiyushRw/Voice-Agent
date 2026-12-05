@@ -1,10 +1,12 @@
 import json
-from ..database import db
+from ..database import db, lock_active_call
 
 WEIGHTS = {"budget": 25, "authority": 20, "need": 25, "timeline": 20}
 
 def qualify(call_id, result):
     with db() as con:
+        if not lock_active_call(con, call_id):
+            return {}
         row = con.execute("SELECT details FROM leads WHERE call_id=?", (call_id,)).fetchone()
         details = json.loads(row["details"]) if row else {}
         for key in (*WEIGHTS, "name", "company", "email", "phone"):

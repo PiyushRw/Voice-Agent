@@ -1,7 +1,7 @@
 import os
 import re
 from functools import lru_cache
-from ..config import ROOT, DATA, LIVE
+from ..config import ROOT, DATA
 
 def documents():
     for path in sorted((ROOT / "knowledge_base").iterdir()):
@@ -52,8 +52,8 @@ def semantic():
         os.replace(temporary, path)
     return model, index, rows
 
-def search(query):
-    if LIVE:
+def search(query, *, use_semantic=False):
+    if use_semantic:
         model, index, rows = semantic()
         scores, ids = index.search(model.encode([query], normalize_embeddings=True), 4)
         return [rows[i] for score,i in zip(scores[0], ids[0]) if i >= 0 and score >= 0.24]

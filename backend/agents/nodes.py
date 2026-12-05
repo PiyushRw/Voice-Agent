@@ -39,7 +39,7 @@ def interpret(state):
     quick = local_interpret(text)
     result, snippets = quick, []
     if state["mode"] == "live" or re.search(r"\?|price|pricing|plans|cost|features|trial|cancel|csv|कीमत|प्लान|kitna|what|how|does|can",text,re.I):
-        snippets = search(text)
+        snippets = search(text, use_semantic=state["mode"] == "live")
     if state["mode"] == "live":
         result = ask({
             "today": datetime.now(timezone.utc).date().isoformat(),
@@ -52,7 +52,8 @@ def interpret(state):
     lang = result.get("language")
     if lang not in {"en","hi"}:
         lang = quick["language"]
-    add_message(call_id, "user", text, lang)
+    if not add_message(call_id, "user", text, lang):
+        return {"closed": True, "reply": ""}
     objections = result.get("objections", [])
     objections = [x[:90] for x in objections if isinstance(x,str)][:6] if isinstance(objections,list) else []
     sentiment = result.get("sentiment")
@@ -91,6 +92,8 @@ DATE_OR_CONFIRM = re.compile(
 )
 
 def sales(state):
+    if state.get("closed"):
+        return {}
     call_id, text, mode = (state[k] for k in ("call_id","message","mode"))
     if re.search(r"[\uac00-\ud7af\u4e00-\u9fff\u3040-\u30ff]", text):
         return {"reply": "माफ़ कीजिए, आपकी आवाज़ स्पष्ट नहीं आई। कृपया हिंदी या अंग्रेज़ी में दोबारा कहें।", "appointment": None}

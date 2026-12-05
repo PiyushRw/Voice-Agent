@@ -1,18 +1,16 @@
 import json
 from uuid import uuid4
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from ..config import LIVE
 from ..database import db, history, add_message, now
 from ..agents.graph import turn, call_lock
 from ..services.summarizer import finish
 from .livekit import credentials
-try:
-    from ..api.appointments import _init_appointments  # ensure table exists
-except Exception:
-    pass
+
 
 router = APIRouter(prefix="/calls")
+PROCESSING = {"demo": "local-rules", "live": "voice-cloud"}
 
 class Message(BaseModel):
     text: str = Field(min_length=1,max_length=1500)
@@ -38,7 +36,7 @@ def start(options: Start):
         con.execute("INSERT INTO calls(id,started,mode) VALUES(?,?,?)",(call_id,now(),mode))
     if mode == "demo":
         add_message(call_id,"assistant","Hi there! I'm Maya from FlowCRM. How can I help you today?")
-    return {"id":call_id,"mode":mode,**connection}
+    return {"id":call_id,"mode":mode,"processing":PROCESSING[mode],**connection}
 
 @router.post("/{call_id}/messages")
 def message(call_id: str, payload: Message):
@@ -48,23 +46,20 @@ def message(call_id: str, payload: Message):
             raise HTTPException(409,"This call has already ended.")
         if not payload.text.strip():
             raise HTTPException(422,"Please enter a message.")
-        mode = "live" if LIVE else row["mode"]
+        mode = row["mode"]
+        if mode == "live" and not LIVE:
+            raise HTTPException(409,"Live processing is disabled; you can still end this call.")
         result = turn(call_id,payload.text,mode)
-        add_message(call_id,"assistant",result["reply"],result["language"])
+        if not result.get("reply") or not add_message(call_id,"assistant",result["reply"],result["language"]):
+            raise HTTPException(409,"This call has already ended.")
     return {k:result[k] for k in ("reply","language","sources","sentiment","objections")
             if k in result} | {"appointment": result.get("appointment")}
 
-def finalize(call_id):
-    with call_lock(call_id):
-        finish(call_id)
-
 @router.post("/{call_id}/end")
-def end(call_id: str, background: BackgroundTasks):
-    row = lookup(call_id)
-    if row["ended"]:
-        return {"status":"already_ended"}
-    background.add_task(finalize,call_id)
-    return {"status":"finalizing"}
+def end(call_id: str):
+    with call_lock(call_id):
+        lookup(call_id)
+        return {"status": "ended" if finish(call_id) else "already_ended"}
 
 @router.get("")
 def calls():
@@ -79,6 +74,7 @@ def calls():
 def detail(call_id: str):
     row = lookup(call_id)
     result = {k:row[k] for k in ("id","started","ended","mode")}
+    result["processing"] = PROCESSING[row["mode"]]
     with db() as con:
         for table, key in (("leads","lead"),("call_analysis","analysis")):
             item = con.execute(f"SELECT * FROM {table} WHERE call_id=?",(call_id,)).fetchone()
